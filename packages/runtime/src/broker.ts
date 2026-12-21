@@ -262,6 +262,10 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
   const want = (cap: CapabilityName): Promise<Extract<CapToPage, { openArtifacts: 'cap_grant' }> | null> =>
     new Promise((resolve) => {
       const timer = setTimeout(() => {
+        // This deadline discovers whether a broker exists, not whether each backend is fast. Another grant
+        // already proved the Shell brokers: keep waiting for this capability's grant (including an explicit
+        // refusal). The runtime's use() deadline still bounds a Shell that never answers.
+        if (brokered === true) return;
         const waiting = grants.get(cap);
         if (!waiting?.includes(done)) return;
         waiting.splice(waiting.indexOf(done), 1);

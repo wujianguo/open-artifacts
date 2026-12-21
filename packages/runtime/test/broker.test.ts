@@ -6,13 +6,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createShellProvider } from '../src/broker.ts';
 import { validByteLimit, type ArtifactCapability, type AssetsCapability, type McpCapability, type RoomCapability } from '../src/capabilities.ts';
-import type { CapabilityProvider } from '../src/client.ts';
+import { createRuntime, type CapabilityProvider } from '../src/client.ts';
 
 function withFakeWindow<T>(fn: (env: {
   posted: { openArtifacts: string; id?: string; cap?: string; method?: string; args?: unknown[]; gen?: number }[];
   answer: (data: unknown) => void;
   provider: CapabilityProvider;
-}) => Promise<T>, wantTimeoutMs = 1000): Promise<T> {
+}) => Promise<T>, wantTimeoutMs = 1000, fallback: CapabilityProvider = { get: () => null }): Promise<T> {
   const posted: { openArtifacts: string; id?: string; cap?: string; method?: string; args?: unknown[]; gen?: number }[] = [];
   const handlers: ((event: MessageEvent) => void)[] = [];
   const parent = { postMessage: (message: (typeof posted)[number]) => posted.push(message) } as unknown as Window;
@@ -23,7 +23,7 @@ function withFakeWindow<T>(fn: (env: {
     value: { parent, addEventListener: (_: string, h: (event: MessageEvent) => void) => handlers.push(h) },
     configurable: true,
   });
-  const provider = createShellProvider({ origin: 'http://shell.test', target: parent, fallback: { get: () => null }, wantTimeoutMs });
+  const provider = createShellProvider({ origin: 'http://shell.test', target: parent, fallback, wantTimeoutMs });
   const answer = (data: unknown): void => {
     for (const h of handlers) h({ source: parent, origin: 'http://shell.test', data } as MessageEvent);
   };
@@ -63,6 +63,59 @@ test('want clears its timeout once cap_grant arrives', async () => {
     globalThis.clearTimeout = realClearTimeout;
     for (const id of active) realClearTimeout(id);
   }
+});
+
+test('a known broker can grant another capability after the discovery timeout without caching null', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await withFakeWindow(async ({ answer, provider }) => {
+    const runtime = createRuntime(provider);
+    const room = runtime.use('room');
+    const artifact = runtime.use('artifact');
+    await Promise.resolve();
+    answer({ openArtifacts: 'cap_grant', cap: 'room', ok: true, gen: 1 });
+    assert.ok(await room);
+    t.mock.timers.tick(1501);
+    answer({ openArtifacts: 'cap_grant', cap: 'artifact', ok: true, gen: 1, config: { id: 'art_deck000001' } });
+    assert.equal((await artifact)?.id, 'art_deck000001');
+    assert.equal(await runtime.use('artifact'), await artifact);
+    assert.ok(Object.isFrozen(await artifact));
+  }, 1500);
+});
+
+test('a delayed denial from a known broker stays denied without falling back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let fallbacks = 0;
+  await withFakeWindow(async ({ answer, provider }) => {
+    const room = provider.get('room');
+    answer({ openArtifacts: 'cap_grant', cap: 'room', ok: true, gen: 1 });
+    await room;
+    const artifact = provider.get('artifact');
+    t.mock.timers.tick(1501);
+    answer({ openArtifacts: 'cap_grant', cap: 'artifact', ok: false, gen: 1 });
+    assert.equal(await artifact, null);
+    assert.equal(fallbacks, 0);
+  }, 1500, { get: () => { fallbacks++; return null; } });
+});
+
+test('no broker still falls back, and a known broker that never grants is bounded by the runtime timeout', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let fallbacks = 0;
+  await withFakeWindow(async ({ provider }) => {
+    const artifact = provider.get('artifact');
+    t.mock.timers.tick(1501);
+    assert.equal(await artifact, null);
+    assert.equal(fallbacks, 1);
+  }, 1500, { get: () => { fallbacks++; return null; } });
+  await withFakeWindow(async ({ answer, provider }) => {
+    const room = provider.get('room');
+    answer({ openArtifacts: 'cap_grant', cap: 'room', ok: true, gen: 1 });
+    await room;
+    const runtime = createRuntime(provider);
+    const artifact = runtime.use('artifact');
+    await Promise.resolve();
+    t.mock.timers.tick(10_000);
+    assert.equal(await artifact, null);
+  }, 1500);
 });
 
 test('broker removes AbortSignal listeners when calls resolve or are rewired', async () => {

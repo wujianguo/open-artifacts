@@ -213,6 +213,10 @@ Shell 读取 `GET /api/open-artifacts.embed`（`hosts`：已连接适配器在 `
 
 回调抛错或 reject 就是保存失败：编辑详情会提示并保持打开，给它的内容不会显示出来。除前两个字段外什么都没给时，没有详情卡。
 
+## 能力 broker 探测
+
+使用页面运行时的编辑器通过 `cap_want` 向 Shell 申请各项能力。1500 毫秒的探测期限只用于识别不支持能力 broker 的 Shell，此时使用本地 provider。任意 `cap_grant` 确认 broker 存在后，其他能力继续等待各自的授权或明确拒绝，即使超过探测期限。运行时的 `use()` 期限（默认 10 秒）仍会让没有回答的请求返回 `null`。明确拒绝不会转向其他 provider；消息来源／源检查和授予权限均不变。
+
 ## 远程页面
 
 `remotePolicyOf`、`remoteGate` 以及类型 `RemotePagePolicy`、`AllowRemote` 从 kit 的主入口导出，给自己把关远程页面的应用用（[远程类型](../integrating/remote-types.zh-CN.md#显示远程页面)）。

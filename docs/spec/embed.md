@@ -305,6 +305,14 @@ called again, it replaces what was set, and `null` takes the details card away. 
 A callback that throws or rejects is a failed save: Edit details says so and stays open, and nothing it was given is
 shown. With no field but the first two, there is no details card.
 
+## Capability broker discovery
+
+An editor using the page runtime asks the Shell for each capability with `cap_want`. The 1500 ms discovery deadline
+only detects a Shell that does not broker capabilities, for which the local provider is used. Once any `cap_grant`
+confirms the broker, another capability waits for its own grant or explicit refusal, even past that deadline. The
+runtime's `use()` deadline (10 seconds by default) still returns `null` for an unanswered request. A refusal does not
+fall back to a different provider; this does not change the source/origin checks or the granted permissions.
+
 ## Remote pages
 
 `remotePolicyOf`, `remoteGate` and the types `RemotePagePolicy`, `AllowRemote` are exported from the kit's main entry
