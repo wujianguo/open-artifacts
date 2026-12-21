@@ -823,6 +823,10 @@ The catalog migrates on the first request after the deploy. A deploy restarts ev
 once, as they do on any deploy. A code-only change can be undone with
 `wrangler rollback`. Neither an upgrade nor a rollback was run, here or on the 2026-11-22 deployment.
 
+Within an isolate, only a completed catalog migration is cached. Concurrent requests still checking the schema
+perform their own D1 I/O; they never await another request's pending migration promise. D1 transactions and the
+recorded schema versions resolve migration races. A failed or abandoned request leaves the next request free to retry.
+
 ## Export and backup
 
 - The catalog: D1 Time Travel restores any minute of the last 30 days (Paid) or 7 (Free). A copy you keep:

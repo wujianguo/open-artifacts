@@ -734,6 +734,9 @@ Some local-app features have no meaning on a shared server, so the host leaves t
 Data stays in `OA_DATA_DIR`, the `/data` volume in Docker, across upgrades. The catalog's schema migrates by itself
 when the new version starts. Back up first.
 
+On Cloudflare, only completed migration success is kept across requests in an isolate. Pending migration I/O is
+request-owned; concurrent requests check independently and resolve races through D1 transactions and recorded versions.
+
 A host set up before 0.23 without `OA_DATA_DIR` keeps its data in `~/.open-artifact-host`, the old name. It goes on
 using that folder while there is no `~/.open-artifacts-host`; nothing is moved. To use the new name, stop the host and
 rename the folder.

@@ -127,8 +127,8 @@ export function d1Driver(db: D1Database): D1Driver {
   };
 }
 
-/** Migrations per database binding, once per isolate (a failed attempt is tried again on the next call). */
-const migrated = new WeakMap<object, Promise<void>>();
+/** Only completed migrations may cross requests; pending D1 I/O belongs to its originating request. */
+const migrated = new WeakSet<object>();
 
 /**
  * Migrates the catalog once per isolate: after the first success every call is free. Safe when two isolates race:
@@ -138,14 +138,11 @@ const migrated = new WeakMap<object, Promise<void>>();
  *
  * The fast path is one query: `SELECT version FROM schema_migrations` naming every version.
  */
-export function ensureMigrated(driver: SqlDriver, key: object = driver, migrations: readonly Migration[] = MIGRATIONS): Promise<void> {
-  let done = migrated.get(key);
-  if (!done) {
-    done = migrateRacing(driver, migrations);
-    done.catch(() => migrated.delete(key));
-    migrated.set(key, done);
-  }
-  return done;
+export async function ensureMigrated(driver: SqlDriver, key: object = driver, migrations: readonly Migration[] = MIGRATIONS): Promise<void> {
+  if (migrated.has(key)) return;
+  // Concurrent requests do their own I/O. The transactional race handling below also works within one isolate.
+  await migrateRacing(driver, migrations);
+  migrated.add(key);
 }
 
 async function recorded(driver: SqlDriver): Promise<Set<number> | null> {
